@@ -494,7 +494,7 @@ function movsConta(l){
   const v=num(l.valor);
   switch(l.tipo){
     case 'entrada': return l.cartao?[]:[{conta:l.conta, v}];
-    case 'saida': return l.cartao?[]:[{conta:l.conta, v:-v}];
+    case 'saida': return l.cartao||(l.caixinha&&!l.conta)?[]:[{conta:l.conta, v:-v}];   // pago com cartão ou com a caixinha não mexe na conta
     case 'transf': return [{conta:l.conta, v:-v},{conta:l.contaDest, v}];
     case 'guardar': return l.conta?[{conta:l.conta, v:-v}]:[];
     case 'retirar': return l.conta?[{conta:l.conta, v}]:[];
@@ -552,10 +552,10 @@ function proximos(dias){
 /* ============================ DINHEIRO GUARDADO ============================ */
 function saldoCaixinha(id){
   const c=caixinha(id);
-  return r2(num(c&&c.saldoIni)+soma(lancs.filter(l=>l.caixinha===id&&(l.tipo==='guardar'||l.tipo==='retirar')&&l.pago!==false),l=>l.tipo==='guardar'?num(l.valor):-num(l.valor)));
+  return r2(num(c&&c.saldoIni)+soma(lancs.filter(l=>l.caixinha===id&&(l.tipo==='guardar'||l.tipo==='retirar'||(l.tipo==='saida'&&!l.conta&&!l.cartao))&&l.pago!==false),l=>l.tipo==='guardar'?num(l.valor):-num(l.valor)));
 }
 const totalGuardado = () => r2(soma(cad.caixinhas.filter(c=>c.ativo!==false),c=>saldoCaixinha(c.id)));
-const guardadoNoMes = ym => r2(soma(lancs.filter(l=>noMes(l.data,ym)&&(l.tipo==='guardar'||l.tipo==='retirar')),l=>l.tipo==='guardar'?num(l.valor):-num(l.valor)));
+const guardadoNoMes = ym => r2(soma(lancs.filter(l=>noMes(l.data,ym)&&l.caixinha&&(l.tipo==='guardar'||l.tipo==='retirar'||(l.tipo==='saida'&&!l.conta&&!l.cartao))&&l.pago!==false),l=>l.tipo==='guardar'?num(l.valor):-num(l.valor)));
 
 /* ============================ GASTOS E ENTRADAS DO MÊS ============================
    Pela data do gasto (compra parcelada no cartão: cada parcela no seu mês).
@@ -858,10 +858,11 @@ function trocar(lista, o){ const i=cad[lista].findIndex(x=>x.id===o.id); if(i>=0
 /* ============================ OPÇÕES DOS FORMULÁRIOS ============================ */
 const ativos = (lista, sel) => lista.filter(x=>x.ativo!==false || x.id===sel);
 const optsContas = (sel, vazio) => (vazio?`<option value="">${vazio}</option>`:'')+ativos(cad.contas,sel).map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.nome)}</option>`).join('');
-function optsPagoCom(sel, comCartao){
+function optsPagoCom(sel, comCartao, comCaixinha){
   const c=ativos(cad.contas, sel.slice(2)).map(c=>`<option value="c:${c.id}" ${sel==='c:'+c.id?'selected':''}>${esc(c.nome)}</option>`).join('');
   const k=comCartao?ativos(cad.cartoes, sel.slice(2)).map(k=>`<option value="k:${k.id}" ${sel==='k:'+k.id?'selected':''}>Cartão ${esc(k.nome)}</option>`).join(''):'';
-  return `<optgroup label="Contas">${c}</optgroup>${k?`<optgroup label="Cartão de crédito">${k}</optgroup>`:''}`;
+  const x=comCaixinha?ativos(cad.caixinhas, sel.slice(2)).map(c=>`<option value="x:${c.id}" ${sel==='x:'+c.id?'selected':''}>Caixinha ${esc(c.nome)} (${brl(saldoCaixinha(c.id))})</option>`).join(''):'';
+  return `<optgroup label="Contas">${c}</optgroup>${k?`<optgroup label="Cartão de crédito">${k}</optgroup>`:''}${x?`<optgroup label="Dinheiro guardado">${x}</optgroup>`:''}`;
 }
 const optsCats = (tipo, sel) => `<option value="">Escolha…</option>`+cad.cats.filter(c=>c.tipo===tipo&&(c.ativo!==false||c.id===sel)).map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.nome)}</option>`).join('');
 const optsPessoas = sel => `<option value="">—</option>`+cad.pessoas.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.nome)}</option>`).join('')+`<option value="ambos" ${sel==='ambos'?'selected':''}>Os dois</option>`;
@@ -876,12 +877,15 @@ function formLanc(tipo, id, op={}){
   if(tipo==='guardar'||tipo==='retirar'){ formGuardar(tipo,id); return; }
   if(tipo==='ajuste'){ formAjusteEditar(l); return; }
   const novo=!l, ehT=tipo==='transf';
-  const pc0 = l ? (l.cartao?'k:'+l.cartao:'c:'+l.conta) : (op.cartao&&cad.cartoes.length ? 'k:'+(op.cartaoId||(ativos(cad.cartoes)[0]||{}).id) : 'c:'+(cad.config.contaPadrao&&conta(cad.config.contaPadrao)?cad.config.contaPadrao:(ativos(cad.contas)[0]||{}).id));
+  const pc0 = l ? (l.cartao?'k:'+l.cartao:(l.caixinha&&!l.conta&&l.tipo==='saida')?'x:'+l.caixinha:'c:'+l.conta) : (op.cartao&&cad.cartoes.length ? 'k:'+(op.cartaoId||(ativos(cad.cartoes)[0]||{}).id) : 'c:'+(cad.config.contaPadrao&&conta(cad.config.contaPadrao)?cad.config.contaPadrao:(ativos(cad.contas)[0]||{}).id));
   if(op.cartao&&!cad.cartoes.length){ toast('Cadastre o cartão primeiro.',true); ir('cadastros',{cadTab:'cartoes'}); return; }
   const data0 = l ? (l.dataCompra||l.data) : hoje();
   const pago0 = l ? l.pago!==false : true;
   const ehCartao0 = pc0.startsWith('k:');
-  const parcTxt = l&&l.nParc>1 ? `<div class="aviso info" style="margin:12px 0 0"><div>Parcela <b>${l.parc}/${l.nParc}</b>${l.cartao?` · fatura de ${mesNome(l.fatura)}`:''}. Mudanças aqui valem só para esta parcela.</div></div>`:'';
+  const nGrupo = l&&l.grupo ? lancs.filter(x=>x.grupo===l.grupo).length : 0;
+  const parcTxt = l&&l.nParc>1 ? `<div class="aviso info" style="margin:14px 0 0;display:block"><div style="margin-bottom:8px">Parcela <b>${l.parc}/${l.nParc}</b>${l.cartao?` · fatura de ${mesNome(l.fatura)}`:''}. Aplicar as mudanças em:</div>
+    ${nGrupo>1?`<div class="seg" style="background:#fff"><button type="button" class="on" data-m="esta" onclick="escopoParc(this)">Só esta</button>${(l.parc||1)<l.nParc?`<button type="button" data-m="proximas" onclick="escopoParc(this)">Esta e as próximas</button>`:''}<button type="button" data-m="todas" onclick="escopoParc(this)">Todas as ${nGrupo}</button></div>
+    <input type="hidden" name="escopo" value="esta"><div class="ajuda" id="ajEscopo">O valor digitado é o de cada parcela.</div>`:'<div class="ajuda">As outras parcelas foram apagadas.</div>'}</div>`:'';
   const titulo = novo ? (ehT?'Transferência entre contas':tipo==='entrada'?'Dinheiro que entrou':'Novo gasto') : (ehT?'Editar transferência':tipo==='entrada'?'Editar entrada':'Editar gasto');
   const corpoTipos = novo&&!op.cartao ? `<div class="tipos">${[['saida','Gasto'],['entrada','Entrada'],['transf','Transferência']].map(([t,n])=>`<button type="button" class="${t} ${t===tipo?'on':''}" onclick="formLanc('${t}')">${n}</button>`).join('')}</div>`:'';
   let corpo;
@@ -896,7 +900,7 @@ function formLanc(tipo, id, op={}){
     corpo = corpoTipos + campoValor(l&&l.valor).replace('name="valor"','name="valor" oninput="resumoParc()"') + `
       <label class="field"><span>Descrição</span><input class="inp" name="desc" value="${esc(l?l.desc:'')}" placeholder="${ent?'Ex.: salário, venda, Pix recebido':'Ex.: compra do mês, farmácia'}" required></label>
       <div class="fg">
-        <label class="field"><span>${ent?'Recebido em':'Pago com'}</span><select class="inp sel-pago" name="pc" onchange="trocouPagoCom(this)">${optsPagoCom(pc0, !ent || (l&&l.cartao))}</select></label>
+        <label class="field"><span>${ent?'Recebido em':'Pago com'}</span><select class="inp sel-pago" name="pc" onchange="trocouPagoCom(this)">${optsPagoCom(pc0, !ent || (l&&l.cartao), !ent)}</select></label>
         <label class="field"><span>${ehCartao0?'Data da compra':'Data'}</span><input class="inp" type="date" name="data" value="${data0}" required></label>
         <label class="field"><span>Categoria</span><select class="inp" name="cat" required>${optsCats(ent&&!(l&&l.cartao)?'entrada':'saida', l?l.cat:'')}</select></label>
         <label class="field"><span>${ent?'Quem recebeu':'Quem gastou'}</span><select class="inp" name="pessoa">${optsPessoas(l?l.pessoa:pessoaDoUsuario())}</select></label>
@@ -906,7 +910,7 @@ function formLanc(tipo, id, op={}){
           <div class="seg"><button type="button" class="on" data-m="total" onclick="modoValor(this)">Total da compra</button><button type="button" data-m="parcela" onclick="modoValor(this)">Valor de cada parcela</button></div>
           <input type="hidden" name="modo" value="total"><div class="ajuda" id="resParc" style="font-weight:600;color:var(--ink2)"></div></div>`:''}
       </div>
-      <label class="toggle" id="rowPago" style="${ehCartao0?'display:none':''}"><input type="checkbox" name="pago" ${pago0?'checked':''}> ${ent?'Já recebi':'Já está pago'} <span class="muted" style="font-size:13px">(desmarque se for ${ent?'receber':'pagar'} depois)</span></label>
+      <label class="toggle" id="rowPago" style="${ehCartao0||pc0.startsWith('x:')?'display:none':''}"><input type="checkbox" name="pago" ${pago0?'checked':''}> ${ent?'Já recebi':'Já está pago'} <span class="muted" style="font-size:13px">(desmarque se for ${ent?'receber':'pagar'} depois)</span></label>
       <label class="field"><span>Observação</span><input class="inp" name="obs" value="${esc(l?l.obs:'')}"></label>${parcTxt}`;
   }
   abrirModal({titulo, corpo, ok:novo?'Lançar':'Salvar',
@@ -920,8 +924,9 @@ function resumoParc(){
   const total=f.modo.value==='parcela'?r2(v*n):v, cada=f.modo.value==='parcela'?v:Math.floor(v*100/n)/100;
   $('resParc').textContent=v>0?`${n}× de ${brl(cada)} = ${brl(total)} no total`:'';
 }
+function escopoParc(btn){ btn.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===btn)); $('mform').escopo.value=btn.dataset.m; }
 function trocouPagoCom(sel){
-  const k=sel.value.startsWith('k:'); const r=$('rowPago'); if(r) r.style.display=k?'none':'';
+  const k=sel.value.startsWith('k:'), x=sel.value.startsWith('x:'); const r=$('rowPago'); if(r) r.style.display=k||x?'none':'';
   const a=$('ajParc'); if(a) a.querySelector('.ajuda').textContent=k?'Cada parcela cai numa fatura.':'Mais de 1: as próximas ficam como contas a pagar nos meses seguintes (carnê, boleto).';
 }
 function salvarLanc(f, tipo, l){
@@ -934,13 +939,22 @@ function salvarLanc(f, tipo, l){
     gravar('lancs',{...(l||{criado:Date.now()}), ...base}); toast(l?'Salvo':'Transferência lançada'); return;
   }
   if(!f.cat.value){ toast('Escolha a categoria.',true); return false; }
-  const pc=f.pc.value, ehCartao=pc.startsWith('k:'), alvo=pc.slice(2);
+  const pc=f.pc.value, ehCartao=pc.startsWith('k:'), ehCx=pc.startsWith('x:'), alvo=pc.slice(2);
+  if(ehCx && f.nparc && int(f.nparc.value)>1){ toast('Pagando com a caixinha, lance em 1 parcela (o dinheiro sai todo de uma vez).',true); return false; }
+  if(ehCx && !l && valor>saldoCaixinha(alvo)+0.001){ toast('A caixinha tem só '+brl(saldoCaixinha(alvo))+'.',true); return false; }
   Object.assign(base,{cat:f.cat.value, pessoa:f.pessoa.value, obs:(f.obs.value||'').trim()});
   if(l){
-    const o={...l, ...base};
-    if(ehCartao){ const n=(l.parc||1)-1, dc=data; Object.assign(o,{cartao:alvo, conta:'', dataCompra:dc, data:somaMesData(dc,n), fatura:somaMes(faturaDe(alvo,dc),n), pago:true}); }
-    else { Object.assign(o,{conta:alvo, cartao:'', fatura:'', dataCompra:'', pago:f.pago.checked}); }
-    gravar('lancs',o); toast('Salvo'); return;
+    const esc=f.escopo?f.escopo.value:'esta', k=l.parc||1;
+    const alvos=esc==='esta'||!l.grupo ? [l] : lancs.filter(x=>x.grupo===l.grupo && (esc==='todas' || (x.parc||1)>=k)).sort((a,b)=>(a.parc||0)-(b.parc||0));
+    alvos.forEach(x=>{
+      const j=x.parc||1, o={...x, ...base, id:x.id};
+      if(ehCartao){ const dc=data; Object.assign(o,{cartao:alvo, conta:'', dataCompra:dc, data:somaMesData(dc,j-1), fatura:somaMes(faturaDe(alvo,dc),j-1), pago:true}); }
+      else if(ehCx) Object.assign(o,{caixinha:alvo, conta:'', cartao:'', fatura:'', dataCompra:'', data:somaMesData(data,j-k), pago:true});
+      else Object.assign(o,{caixinha:'', conta:alvo, cartao:'', fatura:'', dataCompra:'', data:somaMesData(data,j-k), pago:x.id===l.id?f.pago.checked:(x.cartao?j<k:x.pago!==false)});
+      gravar('lancs',o);
+    });
+    if(alvos.length>1){ const g=lancs.filter(x=>x.grupo===l.grupo), tot=r2(soma(g,x=>num(x.valor))); g.forEach(x=>{ if(x.valorTotal!==tot) gravar('lancs',{...x, valorTotal:tot}); }); }
+    toast(alvos.length>1?alvos.length+' parcelas alteradas':'Salvo'); return;
   }
   const n=Math.min(60,Math.max(1,int(f.nparc&&f.nparc.value)||1));
   const porParcela=n>1&&f.modo&&f.modo.value==='parcela', total=porParcela?r2(valor*n):valor;
@@ -949,6 +963,7 @@ function salvarLanc(f, tipo, l){
     const o={...base, valor:i===n-1?ult:cada, criado:Date.now()+i};
     if(n>1) Object.assign(o,{grupo, parc:i+1, nParc:n, valorTotal:total});
     if(ehCartao) Object.assign(o,{cartao:alvo, conta:'', dataCompra:data, data:somaMesData(data,i), fatura:somaMes(faturaDe(alvo,data),i), pago:true});
+    else if(ehCx) Object.assign(o,{caixinha:alvo, conta:'', cartao:'', data:somaMesData(data,i), pago:i===0});
     else Object.assign(o,{conta:alvo, cartao:'', data:somaMesData(data,i), pago:i===0?f.pago.checked:false});
     gravar('lancs',o);
   }
@@ -1170,7 +1185,7 @@ function metaItem(i){
   const e=efeito(i), m=[];
   if(i.tipo==='transf') m.push(esc(nomeConta(i.conta))+' → '+esc(nomeConta(i.contaDest)));
   else { if(i.cat&&i.cat!=='_fatura') m.push(catTag(i.cat)); if(i.conta) m.push(esc(nomeConta(i.conta))); if(i.cartao&&!i.virtual) m.push('cartão '+esc(nomeCartao(i.cartao))); }
-  if(i.tipo==='guardar'||i.tipo==='retirar') m.push(`<span class="tag t-acc">${esc((caixinha(i.caixinha)||{}).nome||'caixinha')}</span>`);
+  if(i.tipo==='guardar'||i.tipo==='retirar'||(i.tipo==='saida'&&i.caixinha&&!i.conta&&!i.cartao)) m.push(`<span class="tag t-acc">${esc((caixinha(i.caixinha)||{}).nome||'caixinha')}</span>`);
   if(i.pessoa) m.push(esc(pessoaNome(i.pessoa)));
   if(i.nParc>1) m.push(`parcela ${i.parc}/${i.nParc}`);
   if(i.virtual==='fixa') m.push('<span class="tag t-mut">conta fixa</span>');
@@ -1356,7 +1371,8 @@ function mesesAte(prazo){ if(!prazo) return 0; const [y1,m1]=mesAtual().split('-
 R.guardado = () => {
   const cxs=cad.caixinhas.filter(c=>c.ativo!==false), tot=totalGuardado(), ym=mesAtual();
   let ano=0; for(let k=0;k<12;k++) ano+=guardadoNoMes(somaMes(ym,-k));
-  const hist=lancs.filter(l=>l.tipo==='guardar'||l.tipo==='retirar').sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0)).slice(0,40);
+  const gastoCx=l=>l.tipo==='saida'&&l.caixinha&&!l.conta&&!l.cartao;
+  const hist=lancs.filter(l=>l.tipo==='guardar'||l.tipo==='retirar'||gastoCx(l)).sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0)).slice(0,40);
   const inativas=cad.caixinhas.filter(c=>c.ativo===false);
   return `
   <div class="head"><div><h1>Dinheiro guardado</h1><p>As caixinhas de vocês: reserva de emergência e cada objetivo. Guardar tira o dinheiro da conta do dia a dia.</p></div>
@@ -1375,7 +1391,7 @@ R.guardado = () => {
       <div class="tools"><button class="btn sm" onclick="formGuardar('guardar',null,'${c.id}')">Guardar</button><button class="btn sm sec" onclick="formGuardar('retirar',null,'${c.id}')">Tirar</button></div></div>`; }).join('')}</div>`
     :`<div class="panel"><div class="vazio">Nenhuma caixinha.<br><button class="btn" onclick="formCaixinha()">Criar caixinha</button></div></div>`}
   <div class="panel" style="margin-top:16px"><h2>Histórico</h2><p class="sub">Últimas movimentações das caixinhas.</p>
-    ${hist.length?`<div class="tw"><table><tbody>${hist.map(l=>`<tr class="click" onclick="formGuardar('${l.tipo}','${l.id}')"><td style="white-space:nowrap;width:1%">${brCurto(l.data)}</td><td><b>${esc(l.desc)}</b><div class="meta"><span class="tag t-acc">${esc((caixinha(l.caixinha)||{}).nome||'')}</span>${l.conta?` · ${l.tipo==='guardar'?'saiu de':'foi para'} ${esc(nomeConta(l.conta))}`:''}</div></td><td class="n money ${l.tipo==='guardar'?'pos':'neg'}">${l.tipo==='guardar'?'+ ':'− '}${brl(l.valor)}</td></tr>`).join('')}</tbody></table></div>`:`<div class="vazio">Nada guardado ainda.</div>`}
+    ${hist.length?`<div class="tw"><table><tbody>${hist.map(l=>`<tr class="click ${l.pago===false?'pend':''}" onclick="${gastoCx(l)?`abrirItem('${l.id}')`:`formGuardar('${l.tipo}','${l.id}')`}"><td style="white-space:nowrap;width:1%">${brCurto(l.data)}</td><td><b>${esc(l.desc)}</b><div class="meta"><span><span class="tag t-acc">${esc((caixinha(l.caixinha)||{}).nome||'')}</span></span>${gastoCx(l)?`<span>gasto · ${esc(cat(l.cat).nome)}</span>${l.pago===false?'<span class="tag t-warn">a pagar</span>':''}`:l.conta?`<span>${l.tipo==='guardar'?'saiu de':'foi para'} ${esc(nomeConta(l.conta))}</span>`:''}</div></td><td class="n money ${l.tipo==='guardar'?'pos':'neg'}">${l.tipo==='guardar'?'+ ':'− '}${brl(l.valor)}</td></tr>`).join('')}</tbody></table></div>`:`<div class="vazio">Nada guardado ainda.</div>`}
     ${inativas.length?`<p class="sub" style="margin:12px 0 0">Caixinhas desativadas: ${inativas.map(c=>`<button class="link" onclick="formCaixinha('${c.id}')">${esc(c.nome)}</button>`).join(', ')}</p>`:''}</div>`;
 };
 
