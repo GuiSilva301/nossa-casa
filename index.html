@@ -765,7 +765,13 @@ function escutar(){
   unsubs.push(cadRef.onSnapshot(snap=>{
     if(chegou.cad && (pendente || snap.metadata.hasPendingWrites)) return;
     if(!snap.exists){
-      if(!doAparelho(snap) && !(copia&&copia.cad)){ NOVO=true; }   // primeiro acesso de verdade
+      if(!(copia&&copia.cad)){
+        if(!doAparelho(snap)) NOVO=true;   // primeiro acesso de verdade (resposta do servidor)
+        else cadRef.get({source:'server'}).then(s=>{   // resposta veio do cache: pergunta ao servidor
+          if(s.exists || NOVO) return;
+          NOVO=true; SEM_DADOS=true; const b=$('travabar'); if(b){ b.textContent=''; b.className=''; } render();
+        }).catch(e=>console.warn('checar primeiro acesso', e&&e.code));
+      }
       ativarTrava();
       if(!chegou.cad) cad=normalizar(copia&&copia.cad ? JSON.parse(JSON.stringify(copia.cad)) : {});
       pronto('cad'); return;
