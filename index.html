@@ -887,15 +887,18 @@ function formLanc(tipo, id, op={}){
       <label class="field"><span>Descrição</span><input class="inp" name="desc" value="${esc(l?l.desc:'')}" placeholder="Ex.: saque, Pix para a poupança"></label></div>`;
   } else {
     const ent=tipo==='entrada';
-    corpo = corpoTipos + campoValor(l&&l.valor, novo&&!ent?'Valor total (R$)':'Valor (R$)') + `
+    corpo = corpoTipos + campoValor(l&&l.valor).replace('name="valor"','name="valor" oninput="resumoParc()"') + `
       <label class="field"><span>Descrição</span><input class="inp" name="desc" value="${esc(l?l.desc:'')}" placeholder="${ent?'Ex.: salário, venda, Pix recebido':'Ex.: compra do mês, farmácia'}" required></label>
       <div class="fg">
         <label class="field"><span>${ent?'Recebido em':'Pago com'}</span><select class="inp sel-pago" name="pc" onchange="trocouPagoCom(this)">${optsPagoCom(pc0, !ent || (l&&l.cartao))}</select></label>
         <label class="field"><span>${ehCartao0?'Data da compra':'Data'}</span><input class="inp" type="date" name="data" value="${data0}" required></label>
         <label class="field"><span>Categoria</span><select class="inp" name="cat" required>${optsCats(ent&&!(l&&l.cartao)?'entrada':'saida', l?l.cat:'')}</select></label>
         <label class="field"><span>${ent?'Quem recebeu':'Quem gastou'}</span><select class="inp" name="pessoa">${optsPessoas(l?l.pessoa:pessoaDoUsuario())}</select></label>
-        ${novo&&!ent?`<label class="field"><span>Parcelas</span><input class="inp num" name="nparc" inputmode="numeric" value="1"></label>
-        <div class="field" id="ajParc" style="align-self:end"><div class="ajuda">${ehCartao0?'Cada parcela cai numa fatura.':'Mais de 1: as próximas ficam como contas a pagar nos meses seguintes (carnê, boleto).'}</div></div>`:''}
+        ${novo&&!ent?`<label class="field"><span>Parcelas</span><input class="inp num" name="nparc" inputmode="numeric" value="1" oninput="resumoParc()"></label>
+        <div class="field" id="ajParc" style="align-self:end"><div class="ajuda">${ehCartao0?'Cada parcela cai numa fatura.':'Mais de 1: as próximas ficam como contas a pagar nos meses seguintes (carnê, boleto).'}</div></div>
+        <div class="field full" id="rowModo" style="display:none"><span>O valor que você digitou é</span>
+          <div class="seg"><button type="button" class="on" data-m="total" onclick="modoValor(this)">Total da compra</button><button type="button" data-m="parcela" onclick="modoValor(this)">Valor de cada parcela</button></div>
+          <input type="hidden" name="modo" value="total"><div class="ajuda" id="resParc" style="font-weight:600;color:var(--ink2)"></div></div>`:''}
       </div>
       <label class="toggle" id="rowPago" style="${ehCartao0?'display:none':''}"><input type="checkbox" name="pago" ${pago0?'checked':''}> ${ent?'Já recebi':'Já está pago'} <span class="muted" style="font-size:13px">(desmarque se for ${ent?'receber':'pagar'} depois)</span></label>
       <label class="field"><span>Observação</span><input class="inp" name="obs" value="${esc(l?l.obs:'')}"></label>${parcTxt}`;
@@ -903,6 +906,13 @@ function formLanc(tipo, id, op={}){
   abrirModal({titulo, corpo, ok:novo?'Lançar':'Salvar',
     extra: l?`<button type="button" class="btn danger" style="margin-right:auto" onclick="apagarLanc('${l.id}')">${I.lixo}Apagar</button>`:'',
     aoConfirmar:f=>salvarLanc(f, tipo, l)});
+}
+function modoValor(btn){ btn.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===btn)); $('mform').modo.value=btn.dataset.m; resumoParc(); }
+function resumoParc(){
+  const f=$('mform'); if(!f||!f.nparc) return; const n=Math.min(60,Math.max(1,int(f.nparc.value)||1)), v=num(f.valor.value);
+  const row=$('rowModo'); if(row) row.style.display=n>1?'':'none'; if(n<2) return;
+  const total=f.modo.value==='parcela'?r2(v*n):v, cada=f.modo.value==='parcela'?v:Math.floor(v*100/n)/100;
+  $('resParc').textContent=v>0?`${n}× de ${brl(cada)} = ${brl(total)} no total`:'';
 }
 function trocouPagoCom(sel){
   const k=sel.value.startsWith('k:'); const r=$('rowPago'); if(r) r.style.display=k?'none':'';
@@ -927,10 +937,11 @@ function salvarLanc(f, tipo, l){
     gravar('lancs',o); toast('Salvo'); return;
   }
   const n=Math.min(60,Math.max(1,int(f.nparc&&f.nparc.value)||1));
-  const cada=Math.floor(valor*100/n)/100, ult=r2(valor-cada*(n-1)), grupo=n>1?uid():'';
+  const porParcela=n>1&&f.modo&&f.modo.value==='parcela', total=porParcela?r2(valor*n):valor;
+  const cada=porParcela?valor:Math.floor(total*100/n)/100, ult=porParcela?valor:r2(total-cada*(n-1)), grupo=n>1?uid():'';
   for(let i=0;i<n;i++){
     const o={...base, valor:i===n-1?ult:cada, criado:Date.now()+i};
-    if(n>1) Object.assign(o,{grupo, parc:i+1, nParc:n, valorTotal:valor});
+    if(n>1) Object.assign(o,{grupo, parc:i+1, nParc:n, valorTotal:total});
     if(ehCartao) Object.assign(o,{cartao:alvo, conta:'', dataCompra:data, data:somaMesData(data,i), fatura:somaMes(faturaDe(alvo,data),i), pago:true});
     else Object.assign(o,{conta:alvo, cartao:'', data:somaMesData(data,i), pago:i===0?f.pago.checked:false});
     gravar('lancs',o);
